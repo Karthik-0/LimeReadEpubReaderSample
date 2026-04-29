@@ -12,7 +12,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.epubreader.data.db.BookEntity
+import com.example.epubreader.data.db.HighlightEntity
 import com.example.epubreader.data.repository.BookRepository
+import com.example.epubreader.data.repository.HighlightRepository
 import com.example.epubreader.di.ReaderPrefs
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -36,12 +38,14 @@ import org.readium.r2.shared.util.getOrElse
 import org.readium.r2.shared.util.toUrl
 import org.readium.r2.streamer.PublicationOpener
 import java.io.File
+import java.util.UUID
 import javax.inject.Inject
 
 @HiltViewModel
 class ReaderViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val bookRepository: BookRepository,
+    private val highlightRepository: HighlightRepository,
     private val assetRetriever: AssetRetriever,
     private val publicationOpener: PublicationOpener,
     @ReaderPrefs private val dataStore: DataStore<Preferences>
@@ -142,6 +146,45 @@ class ReaderViewModel @Inject constructor(
     fun setTheme(theme: Theme) {
         viewModelScope.launch {
             dataStore.edit { it[THEME_KEY] = theme.name }
+        }
+    }
+
+    // ── Highlights ────────────────────────────────────────────────────────────
+
+    val highlights: StateFlow<List<HighlightEntity>> =
+        highlightRepository.getHighlightsForBook(bookId)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _activeHighlightId = MutableStateFlow<String?>(null)
+    val activeHighlightId: StateFlow<String?> = _activeHighlightId.asStateFlow()
+
+    fun setActiveHighlight(id: String?) {
+        _activeHighlightId.value = id
+    }
+
+    fun saveHighlight(locatorJson: String, text: String, color: String) {
+        viewModelScope.launch {
+            highlightRepository.insert(
+                HighlightEntity(
+                    id = UUID.randomUUID().toString(),
+                    bookId = bookId,
+                    locatorJson = locatorJson,
+                    highlightedText = text,
+                    color = color,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    fun deleteHighlight(id: String) {
+        viewModelScope.launch { highlightRepository.deleteById(id) }
+    }
+
+    fun updateHighlightColor(id: String, color: String) {
+        viewModelScope.launch {
+            val entity = highlights.value.find { it.id == id } ?: return@launch
+            highlightRepository.update(entity.copy(color = color))
         }
     }
 

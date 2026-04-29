@@ -498,15 +498,15 @@ Do not invent your own offset scheme. Every locator change emitted by the naviga
 - [x] Three theme swatches (white/sepia/dark) → apply via `EpubPreferences` (`theme`)
 - [x] Persist preferences in DataStore so they survive app restarts
 
-### Phase 4 — Highlights (2 days)
+### Phase 4 — Highlights (2 days) ✅
 
-- [ ] Configure navigator listener to capture text selection (`EpubNavigatorFragment.Listener.onSelection`)
-- [ ] On selection, show a Compose `Popup` anchored above the selection: 4 color circles + "Cancel"
-- [ ] On color tap: build a `HighlightEntity` from the selection's `Locator` + `text`, save via `HighlightRepository`
-- [ ] `ReaderViewModel` exposes `highlights: Flow<List<HighlightEntity>>` per book
-- [ ] Convert to `List<Decoration>` via `DecorationFactory` and push to navigator on every emission
-- [ ] Tap on an existing highlight (Readium decoration tap callback) → bottom sheet with "Change color" / "Delete"
-- [ ] `HighlightsScreen`: list all highlights for current book; tap navigates back to reader and `navigator.go(locator)`
+- [x] Configure navigator listener to capture text selection (`selectionActionModeCallback` in `EpubNavigatorFragment.Configuration` with custom "Highlight" menu item)
+- [x] On selection, show a Compose `Dialog` with 4 color circles (yellow/blue/pink/orange) + Cancel (`HighlightColorPicker`)
+- [x] On color tap: build a `HighlightEntity` from the selection's `Locator` + `text`, save via `HighlightRepository`
+- [x] `ReaderViewModel` exposes `highlights: StateFlow<List<HighlightEntity>>` per book + `saveHighlight`, `deleteHighlight`, `updateHighlightColor`
+- [x] Convert to `List<Decoration>` via `Decoration.Style.Highlight(tint, isActive)` and push to navigator via `applyDecorations("highlights")`
+- [x] Tap on an existing highlight (`DecorableNavigator.Listener.onDecorationActivated`) → bottom sheet with "Change color" / "Delete" (`HighlightActionSheet`)
+- [x] `HighlightsScreen`: list all highlights for current book; tap navigates back to reader and `navigator.go(locator)`
 
 ### Phase 5 — Bookmarks (1 day)
 
