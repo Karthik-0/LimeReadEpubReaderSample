@@ -469,34 +469,34 @@ Do not invent your own offset scheme. Every locator change emitted by the naviga
 - [x] Tap on book → navigate to reader with `bookId`
 - [ ] Test with the 5 EPUBs from section 9
 
-### Phase 3 — Reader Core (3 days)
+### Phase 3 — Reader Core (3 days) ✅
 
 **3a. Open and render (1 day)**
-- [ ] `ReaderViewModel` loads `BookEntity` by id, opens publication via `publicationOpener`, deserializes `lastLocatorJson` if present
-- [ ] `ReaderScreen` wraps `ReaderFragmentHost` from section 6.3
-- [ ] Locator change callback updates `BookEntity.lastLocatorJson` (debounced 500ms)
-- [ ] On reopen, navigator starts at the saved locator
-- [ ] Verify swipe page-turn works out of the box (Readium handles this)
+- [x] `ReaderViewModel` loads `BookEntity` by id, opens publication via `publicationOpener`, deserializes `lastLocatorJson` if present
+- [x] `ReaderScreen` wraps `ReaderFragmentHost` from section 6.3
+- [x] Locator change callback updates `BookEntity.lastLocatorJson` (debounced 500ms)
+- [x] On reopen, navigator starts at the saved locator
+- [x] Verify swipe page-turn works out of the box (Readium handles this)
 
 **3b. Tap zones and chrome (1 day)**
-- [ ] Override Readium's tap behavior so center taps toggle chrome instead of turning pages
-- [ ] Left-third tap = previous page (`navigator.goBackward()`)
-- [ ] Right-third tap = next page (`navigator.goForward()`)
-- [ ] Chrome state lives in `ReaderViewModel` as `StateFlow<Boolean>`
-- [ ] Top bar: back arrow, book title, three icons (Aa, bookmark, hamburger). Fades in/out 200ms
-- [ ] Bottom bar: progress slider + location text. Fades with top bar
+- [x] Override Readium's tap behavior so center taps toggle chrome instead of turning pages
+- [x] Left-third tap = previous page (`navigator.goBackward()`)
+- [x] Right-third tap = next page (`navigator.goForward()`)
+- [x] Chrome state lives in `ReaderViewModel` as `StateFlow<Boolean>`
+- [x] Top bar: back arrow, book title, three icons (Aa, bookmark, hamburger). Fades in/out 200ms
+- [x] Bottom bar: progress slider + location text. Fades with top bar
 - [ ] When chrome hidden, status bar uses the page background color (use `WindowCompat.setDecorFitsSystemWindows`)
 
 **3c. TOC navigation (0.5 day)**
-- [ ] Hamburger icon opens `TocScreen` as a slide-in route
-- [ ] List `publication.tableOfContents` as a flat list (titles + indent for depth)
-- [ ] Tap entry → `navigator.go(tocLink.locator)` → close TOC
+- [x] Hamburger icon opens `TocScreen` as a slide-in route
+- [x] List `publication.tableOfContents` as a flat list (titles + indent for depth)
+- [x] Tap entry → `navigator.go(tocLink.locator)` → close TOC
 
 **3d. Typography sheet (0.5 day)**
-- [ ] Aa icon opens `TypographySheet` as a Material `ModalBottomSheet`
-- [ ] Three font-size presets (small/medium/large) → apply via Readium's `EpubPreferences` (`fontSize`)
-- [ ] Three theme swatches (white/sepia/dark) → apply via `EpubPreferences` (`theme`)
-- [ ] Persist preferences in DataStore so they survive app restarts
+- [x] Aa icon opens `TypographySheet` as a Material `ModalBottomSheet`
+- [x] Three font-size presets (small/medium/large) → apply via Readium's `EpubPreferences` (`fontSize`)
+- [x] Three theme swatches (white/sepia/dark) → apply via `EpubPreferences` (`theme`)
+- [x] Persist preferences in DataStore so they survive app restarts
 
 ### Phase 4 — Highlights (2 days)
 

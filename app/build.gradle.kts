@@ -81,6 +81,9 @@ dependencies {
     implementation(libs.androidx.fragment.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
 
+    // DataStore
+    implementation(libs.datastore.preferences)
+
     // Other
     implementation(libs.coroutines.android)
     implementation(libs.coil.compose)

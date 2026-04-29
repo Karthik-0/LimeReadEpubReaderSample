@@ -1,0 +1,152 @@
+@file:OptIn(ExperimentalReadiumApi::class)
+
+package com.example.epubreader.ui.reader
+
+import androidx.core.net.toUri
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.epubreader.data.db.BookEntity
+import com.example.epubreader.data.repository.BookRepository
+import com.example.epubreader.di.ReaderPrefs
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import org.readium.r2.navigator.epub.EpubPreferences
+import org.readium.r2.navigator.preferences.Theme
+import org.readium.r2.shared.ExperimentalReadiumApi
+import org.readium.r2.shared.publication.Locator
+import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.util.AbsoluteUrl
+import org.readium.r2.shared.util.asset.AssetRetriever
+import org.readium.r2.shared.util.getOrElse
+import org.readium.r2.shared.util.toUrl
+import org.readium.r2.streamer.PublicationOpener
+import java.io.File
+import javax.inject.Inject
+
+@HiltViewModel
+class ReaderViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
+    private val bookRepository: BookRepository,
+    private val assetRetriever: AssetRetriever,
+    private val publicationOpener: PublicationOpener,
+    @ReaderPrefs private val dataStore: DataStore<Preferences>
+) : ViewModel() {
+
+    val bookId: String = checkNotNull(savedStateHandle["bookId"])
+
+    sealed class ReaderState {
+        object Loading : ReaderState()
+        data class Ready(
+            val publication: Publication,
+            val initialLocator: Locator?,
+            val bookTitle: String,
+            val tableOfContents: List<org.readium.r2.shared.publication.Link>
+        ) : ReaderState()
+        data class Error(val message: String) : ReaderState()
+    }
+
+    private val _state = MutableStateFlow<ReaderState>(ReaderState.Loading)
+    val state: StateFlow<ReaderState> = _state.asStateFlow()
+
+    private val _chromeVisible = MutableStateFlow(true)
+    val chromeVisible: StateFlow<Boolean> = _chromeVisible.asStateFlow()
+
+    companion object {
+        private val FONT_SIZE_KEY = doublePreferencesKey("epub_font_size")
+        private val THEME_KEY = stringPreferencesKey("epub_theme")
+    }
+
+    val preferences: StateFlow<EpubPreferences> = dataStore.data.map { prefs ->
+        EpubPreferences(
+            fontSize = prefs[FONT_SIZE_KEY],
+            theme = prefs[THEME_KEY]?.let { runCatching { Theme.valueOf(it) }.getOrNull() }
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, EpubPreferences())
+
+    private var saveLocatorJob: Job? = null
+
+    init {
+        viewModelScope.launch { loadPublication() }
+    }
+
+    private suspend fun loadPublication() {
+        val book: BookEntity = bookRepository.getById(bookId) ?: run {
+            _state.value = ReaderState.Error("Book not found")
+            return
+        }
+        val url = File(book.filePath).toUri().toUrl()
+        if (url == null) {
+            _state.value = ReaderState.Error("Invalid file path")
+            return
+        }
+        val absoluteUrl = url as? AbsoluteUrl ?: run {
+            _state.value = ReaderState.Error("Cannot resolve file URL")
+            return
+        }
+        val asset = assetRetriever.retrieve(absoluteUrl).getOrElse {
+            _state.value = ReaderState.Error("Cannot open file: $it")
+            return
+        }
+        val publication = publicationOpener.open(asset, allowUserInteraction = false).getOrElse {
+            _state.value = ReaderState.Error("Cannot parse EPUB: $it")
+            return
+        }
+        val initialLocator = book.lastLocatorJson?.let {
+            runCatching { Locator.fromJSON(JSONObject(it)) }.getOrNull()
+        }
+        _state.value = ReaderState.Ready(
+            publication = publication,
+            initialLocator = initialLocator,
+            bookTitle = book.title,
+            tableOfContents = publication.tableOfContents
+        )
+    }
+
+    fun toggleChrome() {
+        _chromeVisible.value = !_chromeVisible.value
+    }
+
+    fun showChrome() {
+        _chromeVisible.value = true
+    }
+
+    fun saveLocator(locator: Locator) {
+        saveLocatorJob?.cancel()
+        saveLocatorJob = viewModelScope.launch {
+            delay(500)
+            bookRepository.updateLocator(bookId, locator.toJSON().toString())
+        }
+    }
+
+    fun setFontSize(size: Double) {
+        viewModelScope.launch {
+            dataStore.edit { it[FONT_SIZE_KEY] = size }
+        }
+    }
+
+    fun setTheme(theme: Theme) {
+        viewModelScope.launch {
+            dataStore.edit { it[THEME_KEY] = theme.name }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        (state.value as? ReaderState.Ready)?.publication?.close()
+    }
+}
