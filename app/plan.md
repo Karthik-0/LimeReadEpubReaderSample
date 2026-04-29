@@ -441,32 +441,32 @@ Do not invent your own offset scheme. Every locator change emitted by the naviga
 
 ## 7. Phase-by-Phase Task List
 
-### Phase 0 — Setup (1 day)
+### Phase 0 — Setup (1 day) ✅
 
-- [ ] Create new project: Empty Compose Activity, Kotlin, min SDK 24, target 34
-- [ ] Add the version catalog from section 3
-- [ ] Apply Hilt plugin, add `@HiltAndroidApp` to Application class
-- [ ] Verify Readium dependencies resolve — run `./gradlew app:dependencies | grep readium`
-- [ ] Add SAF file-picker scaffolding (no manifest permissions needed for SAF)
-- [ ] Confirm app builds and launches a blank Compose screen
+- [x] Create new project: Empty Compose Activity, Kotlin, min SDK 24, target 34
+- [x] Add the version catalog from section 3
+- [x] Apply Hilt plugin, add `@HiltAndroidApp` to Application class
+- [x] Verify Readium dependencies resolve — run `./gradlew app:dependencies | grep readium`
+- [x] Add SAF file-picker scaffolding (no manifest permissions needed for SAF)
+- [x] Confirm app builds and launches a blank Compose screen
 
-### Phase 1 — Database and DI (1 day)
+### Phase 1 — Database and DI (1 day) ✅
 
-- [ ] Create the three Room entities, DAOs, and `ReaderDatabase` from section 5
-- [ ] DAOs return `Flow<List<...>>` for reactive screens
-- [ ] `DatabaseModule` provides `ReaderDatabase` and DAOs as singletons
-- [ ] `ReadiumModule` provides `AssetRetriever` and `PublicationOpener` per section 6.1
-- [ ] Write a smoke test: insert and read a `BookEntity` round-trip
+- [x] Create the three Room entities, DAOs, and `ReaderDatabase` from section 5
+- [x] DAOs return `Flow<List<...>>` for reactive screens
+- [x] `DatabaseModule` provides `ReaderDatabase` and DAOs as singletons
+- [x] `ReadiumModule` provides `AssetRetriever` and `PublicationOpener` per section 6.1
+- [x] Write a smoke test: insert and read a `BookEntity` round-trip
 
-### Phase 2 — Library and Import (2 days)
+### Phase 2 — Library and Import (2 days) ✅
 
-- [ ] `LibraryViewModel` exposes `Flow<List<BookEntity>>`
-- [ ] `LibraryScreen`: 2-column `LazyVerticalGrid` of book covers with title + author below
-- [ ] Empty state: muted message, no big illustration (Kindle-style restraint)
-- [ ] Top app bar with "+" icon → launches SAF `OpenDocument` for `application/epub+zip`
-- [ ] On URI returned → call `BookImporter.import(uri)` → progress dialog → grid auto-refreshes via Flow
-- [ ] Long-press on a book → Compose `DropdownMenu` with "Remove" option
-- [ ] Tap on book → navigate to reader with `bookId`
+- [x] `LibraryViewModel` exposes `Flow<List<BookEntity>>`
+- [x] `LibraryScreen`: 2-column `LazyVerticalGrid` of book covers with title + author below
+- [x] Empty state: muted message, no big illustration (Kindle-style restraint)
+- [x] Top app bar with "+" icon → launches SAF `OpenDocument` for `application/epub+zip`
+- [x] On URI returned → call `BookImporter.import(uri)` → progress dialog → grid auto-refreshes via Flow
+- [x] Long-press on a book → Compose `DropdownMenu` with "Remove" option
+- [x] Tap on book → navigate to reader with `bookId`
 - [ ] Test with the 5 EPUBs from section 9
 
 ### Phase 3 — Reader Core (3 days)
