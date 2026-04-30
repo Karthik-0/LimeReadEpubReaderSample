@@ -2,6 +2,8 @@
 
 package com.example.epubreader.ui.reader
 
+import android.content.Context
+import android.util.Log
 import androidx.core.net.toUri
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -11,7 +13,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import android.util.Log
 import com.example.epubreader.data.db.BookEntity
 import com.example.epubreader.data.db.BookmarkEntity
 import com.example.epubreader.data.db.HighlightEntity
@@ -19,7 +20,9 @@ import com.example.epubreader.data.repository.BookmarkRepository
 import com.example.epubreader.data.repository.BookRepository
 import com.example.epubreader.data.repository.HighlightRepository
 import com.example.epubreader.di.ReaderPrefs
+import com.example.epubreader.util.KindleCss
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +50,7 @@ import javax.inject.Inject
 @HiltViewModel
 class ReaderViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
+    @ApplicationContext context: Context,
     private val bookRepository: BookRepository,
     private val bookmarkRepository: BookmarkRepository,
     private val highlightRepository: HighlightRepository,
@@ -56,6 +60,7 @@ class ReaderViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val logTag = "ReaderViewModel"
+    private val defaultPageMargins = KindleCss.pageMarginsForDevice(context)
 
     private val bookmarkProgressEpsilon = 0.01
 
@@ -84,11 +89,16 @@ class ReaderViewModel @Inject constructor(
     }
 
     val preferences: StateFlow<EpubPreferences> = dataStore.data.map { prefs ->
-        EpubPreferences(
+        KindleCss.readerDefaults(
+            theme = prefs[THEME_KEY]?.let { runCatching { Theme.valueOf(it) }.getOrNull() },
             fontSize = prefs[FONT_SIZE_KEY],
-            theme = prefs[THEME_KEY]?.let { runCatching { Theme.valueOf(it) }.getOrNull() }
+            pageMargins = defaultPageMargins
         )
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, EpubPreferences())
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        KindleCss.readerDefaults(theme = null, fontSize = null, pageMargins = defaultPageMargins)
+    )
 
     private var saveLocatorJob: Job? = null
 

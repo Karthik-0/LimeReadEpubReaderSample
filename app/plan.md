@@ -518,14 +518,14 @@ Do not invent your own offset scheme. Every locator change emitted by the naviga
 
 ### Phase 6 — Polish (2 days)
 
-- [ ] Apply Kindle-style theme via custom CSS injected into Readium's WebView (see `KindleCss.kt` in section 8)
-- [ ] Body font: Literata (bundle as a font asset, or Google Fonts via Readium's CSS)
-- [ ] Page margins: 24dp horizontal on phones, 64dp on tablets
-- [ ] Status bar matches page background (sepia / white / black) — listen to theme changes
-- [ ] Page-turn animation: Readium's default slide is fine; do not enable curl
+- [x] Apply Kindle-style theme via Readium CSS properties + reader defaults in `KindleCss.kt`
+- [x] Body font: Literata bundled as asset (`app/src/main/assets/fonts/Literata-Variable.ttf`) and registered in `EpubNavigatorFragment.Configuration`
+- [x] Page margins tuned per device class (phone/tablet) and applied through `EpubPreferences.pageMargins`
+- [x] Status bar matches page background (sepia / white / black) and reacts to theme/chrome visibility changes
+- [x] Page-turn animation remains Readium default (no curl enabled)
 - [ ] Test on a phone (API 24, 28, 34) and a tablet
 - [ ] Profile cold-open of a 500-page EPUB — should be under 3 seconds
-- [ ] Run `./gradlew lint` and clean up issues
+- [ ] Run `./gradlew lint` and clean up remaining warnings
 
 ### Phase 7 — Deliverables (0.5 day)
 

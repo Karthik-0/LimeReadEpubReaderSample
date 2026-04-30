@@ -20,6 +20,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentContainerView
 import androidx.fragment.app.commitNow
+import com.example.epubreader.util.KindleCss
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.epub.EpubPreferences
@@ -91,6 +92,14 @@ fun ReaderFragmentHost(
                     listener = null,
                     configuration = EpubNavigatorFragment.Configuration {
                         selectionActionModeCallback = selectionCallback
+                        readiumCssRsProperties = KindleCss.rsProperties()
+                        servedAssets += "fonts/.*"
+                        addFontFamilyDeclaration(KindleCss.literataFontFamily) {
+                            addFontFace {
+                                addSource("fonts/Literata-Variable.ttf", preload = true)
+                                setFontWeight(200..900)
+                            }
+                        }
                     }
                 )
                 fm.commitNow(allowStateLoss = true) {

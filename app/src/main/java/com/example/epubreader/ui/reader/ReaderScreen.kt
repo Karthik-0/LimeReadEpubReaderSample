@@ -40,16 +40,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.util.Log
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.commitNow
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.epubreader.data.db.BookmarkEntity
 import com.example.epubreader.data.db.HighlightEntity
+import com.example.epubreader.util.KindleCss
 import kotlinx.coroutines.delay
-import android.util.Log
 import org.json.JSONObject
 import org.readium.r2.navigator.DecorableNavigator
 import org.readium.r2.navigator.Decoration
@@ -187,6 +191,26 @@ fun ReaderScreen(
     // Push updated preferences to the navigator whenever they change
     LaunchedEffect(navigator, preferences) {
         navigator?.submitPreferences(preferences)
+    }
+
+    val chromeSurfaceColor = MaterialTheme.colorScheme.surface.toArgb()
+
+    // Keep system bars visually aligned with the active reading surface.
+    LaunchedEffect(activity, preferences.theme, chromeVisible, chromeSurfaceColor) {
+        val hostActivity = activity ?: return@LaunchedEffect
+        val window = hostActivity.window
+        val statusBarColor = if (chromeVisible) {
+            chromeSurfaceColor
+        } else {
+            KindleCss.pageBackgroundColor(preferences.theme)
+        }
+        window.statusBarColor = statusBarColor
+        WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars =
+            if (chromeVisible) {
+                ColorUtils.calculateLuminance(statusBarColor) > 0.5
+            } else {
+                KindleCss.useDarkStatusBarIcons(preferences.theme)
+            }
     }
 
     // Fetch the current selection when the user triggers "Highlight" from the ActionMode
