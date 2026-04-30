@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -21,9 +24,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -41,7 +46,10 @@ import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.commitNow
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.example.epubreader.data.db.BookmarkEntity
 import com.example.epubreader.data.db.HighlightEntity
+import kotlinx.coroutines.delay
+import android.util.Log
 import org.json.JSONObject
 import org.readium.r2.navigator.DecorableNavigator
 import org.readium.r2.navigator.Decoration
@@ -60,16 +68,22 @@ fun ReaderScreen(
     onBack: () -> Unit,
     viewModel: ReaderViewModel = hiltViewModel()
 ) {
+    val logTag = "ReaderScreen"
     val state by viewModel.state.collectAsState()
     val chromeVisible by viewModel.chromeVisible.collectAsState()
     val preferences by viewModel.preferences.collectAsState()
     val highlights by viewModel.highlights.collectAsState()
     val activeHighlightId by viewModel.activeHighlightId.collectAsState()
+    val bookmarks by viewModel.bookmarks.collectAsState()
 
     var showTypographySheet by remember { mutableStateOf(false) }
     var showToc by remember { mutableStateOf(false) }
     var showHighlights by remember { mutableStateOf(false) }
+    var showBookmarks by remember { mutableStateOf(false) }
     var navigator by remember { mutableStateOf<EpubNavigatorFragment?>(null) }
+    var hostRestartToken by remember { mutableIntStateOf(0) }
+    var hostRestartAttempts by remember { mutableIntStateOf(0) }
+    var hostInitFailed by remember { mutableStateOf(false) }
 
     // Tracks the pending selection for which the user needs to pick a color.
     var pendingSelection by remember { mutableStateOf<org.readium.r2.navigator.Selection?>(null) }
@@ -80,9 +94,44 @@ fun ReaderScreen(
     val activity = LocalContext.current as? FragmentActivity
     DisposableEffect(Unit) {
         onDispose {
-            activity?.supportFragmentManager?.findFragmentByTag("epub-reader-navigator")?.let { frag ->
-                activity.supportFragmentManager.commitNow { remove(frag) }
+            val fm = activity?.supportFragmentManager ?: return@onDispose
+            if (!fm.isStateSaved) {
+                fm.findFragmentByTag("epub-reader-navigator")?.let { frag ->
+                    fm.commitNow(allowStateLoss = true) { remove(frag) }
+                }
             }
+        }
+    }
+
+    // Fallback path: if host callback is missed, retrieve navigator directly.
+    LaunchedEffect(state, activity, navigator, hostRestartToken) {
+        if (navigator != null) return@LaunchedEffect
+        (state as? ReaderViewModel.ReaderState.Ready) ?: return@LaunchedEffect
+        val hostActivity = activity ?: return@LaunchedEffect
+
+        repeat(40) {
+            val byTag = hostActivity.supportFragmentManager
+                .findFragmentByTag("epub-reader-navigator") as? EpubNavigatorFragment
+            val byType = hostActivity.supportFragmentManager.fragments
+                .firstOrNull { it is EpubNavigatorFragment } as? EpubNavigatorFragment
+            val found = byTag ?: byType
+            if (found != null) {
+                Log.d(logTag, "fallback navigator acquired attempt=$it fragmentId=${found.id}")
+                navigator = found
+                return@LaunchedEffect
+            }
+            Log.d(
+                logTag,
+                "fallback attempt=$it navigator still null, fragments=${hostActivity.supportFragmentManager.fragments.map { f -> f::class.java.simpleName + "#" + f.id }}"
+            )
+            delay(100)
+        }
+        Log.e(logTag, "navigator not found after fallback retries; restartAttempts=$hostRestartAttempts")
+        if (hostRestartAttempts < 2) {
+            hostRestartAttempts += 1
+            hostRestartToken += 1
+        } else {
+            hostInitFailed = true
         }
     }
 
@@ -155,6 +204,10 @@ fun ReaderScreen(
         activeHighlightId?.let { id -> highlights.find { it.id == id } }
     }
 
+    val currentLocator by (navigator?.currentLocator?.collectAsState()
+        ?: remember { mutableStateOf<Locator?>(null) })
+    val currentPageBookmarked = viewModel.isBookmarked(currentLocator)
+
     Box(modifier = Modifier.fillMaxSize()) {
         when (val s = state) {
             is ReaderViewModel.ReaderState.Loading -> {
@@ -173,18 +226,49 @@ fun ReaderScreen(
 
             is ReaderViewModel.ReaderState.Ready -> {
                 // The EPUB navigator fragment fills the whole screen
-                ReaderFragmentHost(
-                    publication = s.publication,
-                    initialLocator = s.initialLocator,
-                    initialPreferences = preferences,
-                    onNavigatorAvailable = { nav ->
-                        if (navigator == null) navigator = nav
-                    },
-                    onHighlightRequested = {
-                        selectionRequestCounter++
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
+                key(hostRestartToken) {
+                    ReaderFragmentHost(
+                        publication = s.publication,
+                        initialLocator = s.initialLocator,
+                        initialPreferences = preferences,
+                        onNavigatorAvailable = { nav ->
+                            hostInitFailed = false
+                            navigator = nav
+                        },
+                        onHighlightRequested = {
+                            selectionRequestCounter++
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                if (navigator == null) {
+                    Column(modifier = Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator()
+                        Text(
+                            text = "Loading reader...",
+                            modifier = Modifier.padding(top = 8.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        if (hostRestartAttempts > 0 && !hostInitFailed) {
+                            Text(
+                                text = "Retrying reader initialization...",
+                                modifier = Modifier.padding(top = 4.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        if (hostInitFailed) {
+                            Text(
+                                text = "Could not initialize reader view. Please go back and reopen the book.",
+                                modifier = Modifier.padding(top = 8.dp, start = 24.dp, end = 24.dp),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
 
                 // Top chrome
                 AnimatedVisibility(
@@ -210,6 +294,27 @@ fun ReaderScreen(
                             }
                         },
                         actions = {
+                            IconButton(
+                                onClick = {
+                                    currentLocator?.let { viewModel.toggleBookmark(it) }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = if (currentPageBookmarked) {
+                                        Icons.Default.Bookmark
+                                    } else {
+                                        Icons.Default.BookmarkBorder
+                                    },
+                                    contentDescription = if (currentPageBookmarked) {
+                                        "Remove bookmark"
+                                    } else {
+                                        "Add bookmark"
+                                    }
+                                )
+                            }
+                            IconButton(onClick = { showBookmarks = true }) {
+                                Icon(Icons.Default.Bookmarks, contentDescription = "Bookmarks")
+                            }
                             IconButton(onClick = { showHighlights = true }) {
                                 Icon(Icons.Default.Create, contentDescription = "Highlights")
                             }
@@ -233,7 +338,15 @@ fun ReaderScreen(
                     exit = fadeOut(),
                     modifier = Modifier.align(Alignment.BottomCenter)
                 ) {
-                    BottomChrome(navigator = navigator)
+                    BottomChrome(currentLocator = currentLocator)
+                }
+
+                if (currentPageBookmarked) {
+                    BookmarkRibbon(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 64.dp, end = 12.dp)
+                    )
                 }
 
                 // TOC slide-in
@@ -265,6 +378,25 @@ fun ReaderScreen(
                             viewModel.showChrome()
                         },
                         onBack = { showHighlights = false }
+                    )
+                }
+
+                if (showBookmarks) {
+                    BookmarksScreen(
+                        bookmarks = bookmarks,
+                        onBookmarkSelected = { bookmark: BookmarkEntity ->
+                            showBookmarks = false
+                            val nav = navigator ?: return@BookmarksScreen
+                            val locator = runCatching {
+                                Locator.fromJSON(JSONObject(bookmark.locatorJson))
+                            }.getOrNull() ?: return@BookmarksScreen
+                            nav.go(locator)
+                            viewModel.showChrome()
+                        },
+                        onDeleteBookmark = { bookmark ->
+                            viewModel.deleteBookmark(bookmark.id)
+                        },
+                        onBack = { showBookmarks = false }
                     )
                 }
 
@@ -319,10 +451,7 @@ fun ReaderScreen(
 }
 
 @Composable
-private fun BottomChrome(navigator: EpubNavigatorFragment?) {
-    val currentLocator by (navigator?.currentLocator?.collectAsState()
-        ?: remember { mutableStateOf(null) })
-
+private fun BottomChrome(currentLocator: Locator?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -344,5 +473,21 @@ private fun BottomChrome(navigator: EpubNavigatorFragment?) {
                     .padding(top = 4.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun BookmarkRibbon(modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.primary,
+        tonalElevation = 2.dp,
+        modifier = modifier
+    ) {
+        Icon(
+            imageVector = Icons.Default.Bookmark,
+            contentDescription = "Bookmarked page",
+            tint = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+        )
     }
 }

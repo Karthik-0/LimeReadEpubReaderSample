@@ -11,7 +11,7 @@ composeBom = "2024.09.00"
 # Added for Phase 0
 ksp = "2.3.5"
 readium = "3.1.2"
-room = "2.6.1"
+room = "2.7.0"
 hilt = "2.59.2"
 coroutines = "1.8.1"
 navCompose = "2.7.7"

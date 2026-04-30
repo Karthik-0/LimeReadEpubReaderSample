@@ -2,7 +2,10 @@
 
 package com.example.epubreader.ui.reader
 
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Bundle
+import android.util.Log
 import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
@@ -25,6 +28,7 @@ import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 
 private const val NAVIGATOR_TAG = "epub-reader-navigator"
+private const val READER_HOST_TAG = "ReaderFragmentHost"
 
 /** Menu item id for the "Highlight" action in the text-selection context menu. */
 private const val MENU_HIGHLIGHT_ID = 1
@@ -66,11 +70,21 @@ fun ReaderFragmentHost(
             FragmentContainerView(ctx).apply { id = containerId }
         },
         update = { container ->
-            val activity = container.context as? FragmentActivity ?: return@AndroidView
+            val activity = container.context.findFragmentActivity() ?: return@AndroidView
             val fm = activity.supportFragmentManager
 
-            var fragment = fm.findFragmentByTag(NAVIGATOR_TAG) as? EpubNavigatorFragment
-            if (fragment == null) {
+            var fragment = (fm.findFragmentById(containerId) as? EpubNavigatorFragment)
+                ?: (fm.findFragmentByTag(NAVIGATOR_TAG) as? EpubNavigatorFragment)
+            Log.d(
+                READER_HOST_TAG,
+                "update containerId=$containerId fragmentById=${fm.findFragmentById(containerId)} fragmentByTag=${fm.findFragmentByTag(NAVIGATOR_TAG)}"
+            )
+            // A tagged fragment can outlive the AndroidView container across lifecycle changes.
+            // Recreate it if it's missing or attached to a different container id.
+            if (fragment == null || fragment.id != containerId) {
+                fragment?.let { stale ->
+                    fm.commitNow(allowStateLoss = true) { remove(stale) }
+                }
                 fm.fragmentFactory = navigatorFactory.createFragmentFactory(
                     initialLocator = initialLocator,
                     initialPreferences = initialPreferences,
@@ -79,16 +93,33 @@ fun ReaderFragmentHost(
                         selectionActionModeCallback = selectionCallback
                     }
                 )
-                fm.commitNow {
-                    add(containerId, EpubNavigatorFragment::class.java, Bundle(), NAVIGATOR_TAG)
+                fm.commitNow(allowStateLoss = true) {
+                    replace(containerId, EpubNavigatorFragment::class.java, Bundle(), NAVIGATOR_TAG)
                 }
-                fragment = fm.findFragmentByTag(NAVIGATOR_TAG) as? EpubNavigatorFragment
+                fragment = (fm.findFragmentById(containerId) as? EpubNavigatorFragment)
+                    ?: (fm.findFragmentByTag(NAVIGATOR_TAG) as? EpubNavigatorFragment)
+                Log.d(
+                    READER_HOST_TAG,
+                    "after replace containerId=$containerId fragment=$fragment"
+                )
             }
-            fragment?.let { nav -> onNavigatorAvailable(nav) }
+            fragment?.let { nav ->
+                Log.d(READER_HOST_TAG, "onNavigatorAvailable fragmentId=${nav.id}")
+                onNavigatorAvailable(nav)
+            }
         }
     )
 
     DisposableEffect(Unit) {
         onDispose { /* fragment cleanup is handled in ReaderScreen via DisposableEffect */ }
     }
+}
+
+private fun Context.findFragmentActivity(): FragmentActivity? {
+    var current: Context? = this
+    while (current is ContextWrapper) {
+        if (current is FragmentActivity) return current
+        current = current.baseContext
+    }
+    return null
 }

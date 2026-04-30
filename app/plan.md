@@ -508,13 +508,13 @@ Do not invent your own offset scheme. Every locator change emitted by the naviga
 - [x] Tap on an existing highlight (`DecorableNavigator.Listener.onDecorationActivated`) → bottom sheet with "Change color" / "Delete" (`HighlightActionSheet`)
 - [x] `HighlightsScreen`: list all highlights for current book; tap navigates back to reader and `navigator.go(locator)`
 
-### Phase 5 — Bookmarks (1 day)
+### Phase 5 — Bookmarks (1 day) ✅
 
-- [ ] Bookmark icon in top bar — toggle for current locator. Show filled icon when current page is bookmarked
-- [ ] "Is current page bookmarked" check: compare current locator's progression value within an epsilon (or compare `href` + integer page index — see locator.locations)
-- [ ] On bookmark add, capture a snippet from `currentLocator.text.highlight` or first 80 chars of page text
-- [ ] Visual indicator on bookmarked page: small ribbon Composable in top-right of reader (above WebView, in chrome layer)
-- [ ] `BookmarksScreen`: list with snippet + chapter name; tap to jump; swipe-to-delete
+- [x] Bookmark icon in top bar toggles current locator; shows filled icon when current page is bookmarked
+- [x] "Is current page bookmarked" check compares `href` and `totalProgression` with epsilon matching
+- [x] On bookmark add, captures snippet from `currentLocator.text.highlight` / before / after fallback, trimmed to 80 chars
+- [x] Visual indicator on bookmarked page implemented as a top-right ribbon above reader content
+- [x] `BookmarksScreen`: list with snippet + chapter name, tap to jump, swipe-to-delete
 
 ### Phase 6 — Polish (2 days)
 

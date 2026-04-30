@@ -11,8 +11,11 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import android.util.Log
 import com.example.epubreader.data.db.BookEntity
+import com.example.epubreader.data.db.BookmarkEntity
 import com.example.epubreader.data.db.HighlightEntity
+import com.example.epubreader.data.repository.BookmarkRepository
 import com.example.epubreader.data.repository.BookRepository
 import com.example.epubreader.data.repository.HighlightRepository
 import com.example.epubreader.di.ReaderPrefs
@@ -45,11 +48,16 @@ import javax.inject.Inject
 class ReaderViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val bookRepository: BookRepository,
+    private val bookmarkRepository: BookmarkRepository,
     private val highlightRepository: HighlightRepository,
     private val assetRetriever: AssetRetriever,
     private val publicationOpener: PublicationOpener,
     @ReaderPrefs private val dataStore: DataStore<Preferences>
 ) : ViewModel() {
+
+    private val logTag = "ReaderViewModel"
+
+    private val bookmarkProgressEpsilon = 0.01
 
     val bookId: String = checkNotNull(savedStateHandle["bookId"])
 
@@ -89,36 +97,59 @@ class ReaderViewModel @Inject constructor(
     }
 
     private suspend fun loadPublication() {
-        val book: BookEntity = bookRepository.getById(bookId) ?: run {
-            _state.value = ReaderState.Error("Book not found")
-            return
+        try {
+            val book: BookEntity = bookRepository.getById(bookId) ?: run {
+                _state.value = ReaderState.Error("Book not found")
+                return
+            }
+
+            val epubFile = File(book.filePath)
+            if (!epubFile.exists()) {
+                _state.value = ReaderState.Error("EPUB file is missing on device")
+                return
+            }
+
+            val publication = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val url = epubFile.toUri().toUrl()
+                if (url == null) {
+                    _state.value = ReaderState.Error("Invalid file path")
+                    return@withContext null
+                }
+
+                val absoluteUrl = url as? AbsoluteUrl
+                if (absoluteUrl == null) {
+                    _state.value = ReaderState.Error("Cannot resolve file URL")
+                    return@withContext null
+                }
+
+                val asset = assetRetriever.retrieve(absoluteUrl).getOrElse {
+                    _state.value = ReaderState.Error("Cannot open file: $it")
+                    return@withContext null
+                }
+
+                publicationOpener.open(asset, allowUserInteraction = false).getOrElse {
+                    _state.value = ReaderState.Error("Cannot parse EPUB: $it")
+                    return@withContext null
+                }
+            } ?: return
+
+            val initialLocator = book.lastLocatorJson?.let {
+                runCatching { Locator.fromJSON(JSONObject(it)) }.getOrNull()
+            }
+            _state.value = ReaderState.Ready(
+                publication = publication,
+                initialLocator = initialLocator,
+                bookTitle = book.title,
+                tableOfContents = publication.tableOfContents
+            )
+        } catch (cancellation: kotlinx.coroutines.CancellationException) {
+            throw cancellation
+        } catch (t: Throwable) {
+            Log.e(logTag, "Failed to load publication for bookId=$bookId", t)
+            _state.value = ReaderState.Error(
+                t.message?.takeIf { it.isNotBlank() } ?: "Unexpected error while opening EPUB"
+            )
         }
-        val url = File(book.filePath).toUri().toUrl()
-        if (url == null) {
-            _state.value = ReaderState.Error("Invalid file path")
-            return
-        }
-        val absoluteUrl = url as? AbsoluteUrl ?: run {
-            _state.value = ReaderState.Error("Cannot resolve file URL")
-            return
-        }
-        val asset = assetRetriever.retrieve(absoluteUrl).getOrElse {
-            _state.value = ReaderState.Error("Cannot open file: $it")
-            return
-        }
-        val publication = publicationOpener.open(asset, allowUserInteraction = false).getOrElse {
-            _state.value = ReaderState.Error("Cannot parse EPUB: $it")
-            return
-        }
-        val initialLocator = book.lastLocatorJson?.let {
-            runCatching { Locator.fromJSON(JSONObject(it)) }.getOrNull()
-        }
-        _state.value = ReaderState.Ready(
-            publication = publication,
-            initialLocator = initialLocator,
-            bookTitle = book.title,
-            tableOfContents = publication.tableOfContents
-        )
     }
 
     fun toggleChrome() {
@@ -146,6 +177,66 @@ class ReaderViewModel @Inject constructor(
     fun setTheme(theme: Theme) {
         viewModelScope.launch {
             dataStore.edit { it[THEME_KEY] = theme.name }
+        }
+    }
+
+    // ── Bookmarks ─────────────────────────────────────────────────────────────
+
+    val bookmarks: StateFlow<List<BookmarkEntity>> =
+        bookmarkRepository.getBookmarksForBook(bookId)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun toggleBookmark(locator: Locator) {
+        viewModelScope.launch {
+            val existing = bookmarkForLocator(locator)
+            if (existing != null) {
+                bookmarkRepository.deleteById(existing.id)
+                return@launch
+            }
+
+            val rawSnippet = locator.text.highlight
+                ?: locator.text.before
+                ?: locator.text.after
+                ?: ""
+            val snippet = rawSnippet.trim().ifBlank { "Bookmarked location" }.take(80)
+
+            bookmarkRepository.insert(
+                BookmarkEntity(
+                    id = UUID.randomUUID().toString(),
+                    bookId = bookId,
+                    locatorJson = locator.toJSON().toString(),
+                    snippet = snippet,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    fun isBookmarked(locator: Locator?): Boolean {
+        return locator != null && bookmarkForLocator(locator) != null
+    }
+
+    fun deleteBookmark(id: String) {
+        viewModelScope.launch { bookmarkRepository.deleteById(id) }
+    }
+
+    private fun bookmarkForLocator(locator: Locator): BookmarkEntity? {
+        val href = locator.href.toString()
+        val progression = locator.locations.totalProgression
+        return bookmarks.value.firstOrNull { entity ->
+            val other = runCatching {
+                Locator.fromJSON(JSONObject(entity.locatorJson))
+            }.getOrNull() ?: return@firstOrNull false
+
+            val sameHref = other.href.toString() == href
+            if (!sameHref) return@firstOrNull false
+
+            val otherProgression = other.locations.totalProgression
+            when {
+                progression != null && otherProgression != null ->
+                    kotlin.math.abs(progression - otherProgression) <= bookmarkProgressEpsilon
+                else -> true
+            }
         }
     }
 
