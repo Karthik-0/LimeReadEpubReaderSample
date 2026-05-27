@@ -63,6 +63,7 @@ class ReaderViewModel @Inject constructor(
     private val defaultPageMargins = KindleCss.pageMarginsForDevice(context)
 
     private val bookmarkProgressEpsilon = 0.01
+    private val bookmarkResourceProgressionEpsilon = 0.005
 
     val bookId: String = checkNotNull(savedStateHandle["bookId"])
 
@@ -232,7 +233,6 @@ class ReaderViewModel @Inject constructor(
 
     private fun bookmarkForLocator(locator: Locator): BookmarkEntity? {
         val href = locator.href.toString()
-        val progression = locator.locations.totalProgression
         return bookmarks.value.firstOrNull { entity ->
             val other = runCatching {
                 Locator.fromJSON(JSONObject(entity.locatorJson))
@@ -241,13 +241,38 @@ class ReaderViewModel @Inject constructor(
             val sameHref = other.href.toString() == href
             if (!sameHref) return@firstOrNull false
 
-            val otherProgression = other.locations.totalProgression
-            when {
-                progression != null && otherProgression != null ->
-                    kotlin.math.abs(progression - otherProgression) <= bookmarkProgressEpsilon
-                else -> true
-            }
+            isSameBookmarkLocation(locator, other)
         }
+    }
+
+    private fun isSameBookmarkLocation(current: Locator, bookmarked: Locator): Boolean {
+        val currentTotalProgression = current.locations.totalProgression
+        val bookmarkedTotalProgression = bookmarked.locations.totalProgression
+        if (currentTotalProgression != null && bookmarkedTotalProgression != null) {
+            return kotlin.math.abs(currentTotalProgression - bookmarkedTotalProgression) <= bookmarkProgressEpsilon
+        }
+
+        val currentPosition = current.locations.position
+        val bookmarkedPosition = bookmarked.locations.position
+        if (currentPosition != null && bookmarkedPosition != null) {
+            return currentPosition == bookmarkedPosition
+        }
+
+        val currentResourceProgression = current.locations.progression
+        val bookmarkedResourceProgression = bookmarked.locations.progression
+        if (currentResourceProgression != null && bookmarkedResourceProgression != null) {
+            return kotlin.math.abs(currentResourceProgression - bookmarkedResourceProgression) <=
+                bookmarkResourceProgressionEpsilon
+        }
+
+        val currentFragment = current.locations.fragments.firstOrNull()
+        val bookmarkedFragment = bookmarked.locations.fragments.firstOrNull()
+        if (!currentFragment.isNullOrBlank() && !bookmarkedFragment.isNullOrBlank()) {
+            return currentFragment == bookmarkedFragment
+        }
+
+        // If we don't have enough precision metadata, avoid chapter-wide false positives.
+        return false
     }
 
     // ── Highlights ────────────────────────────────────────────────────────────

@@ -5,6 +5,10 @@ package com.example.epubreader.ui.reader
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Bundle
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.AbsoluteSizeSpan
+import android.text.style.ForegroundColorSpan
 import android.util.Log
 import android.view.ActionMode
 import android.view.Menu
@@ -32,7 +36,10 @@ private const val NAVIGATOR_TAG = "epub-reader-navigator"
 private const val READER_HOST_TAG = "ReaderFragmentHost"
 
 /** Menu item id for the "Highlight" action in the text-selection context menu. */
-private const val MENU_HIGHLIGHT_ID = 1
+private const val MENU_HIGHLIGHT_YELLOW_ID = 1
+private const val MENU_HIGHLIGHT_BLUE_ID = 2
+private const val MENU_HIGHLIGHT_PINK_ID = 3
+private const val MENU_HIGHLIGHT_ORANGE_ID = 4
 
 @Composable
 fun ReaderFragmentHost(
@@ -40,7 +47,7 @@ fun ReaderFragmentHost(
     initialLocator: Locator?,
     initialPreferences: EpubPreferences,
     onNavigatorAvailable: (EpubNavigatorFragment) -> Unit,
-    onHighlightRequested: () -> Unit,
+    onHighlightColorRequested: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val containerId by remember { mutableIntStateOf(View.generateViewId()) }
@@ -50,16 +57,48 @@ fun ReaderFragmentHost(
     val selectionCallback = remember {
         object : ActionMode.Callback {
             override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
-                menu.add(Menu.NONE, MENU_HIGHLIGHT_ID, Menu.NONE, "Highlight")
+                val yellow = menu.add(
+                    Menu.NONE,
+                    MENU_HIGHLIGHT_YELLOW_ID,
+                    Menu.NONE,
+                    colorSwatchTitle(HighlightColors.YELLOW)
+                )
+                val blue = menu.add(
+                    Menu.NONE,
+                    MENU_HIGHLIGHT_BLUE_ID,
+                    Menu.NONE,
+                    colorSwatchTitle(HighlightColors.BLUE)
+                )
+                val pink = menu.add(
+                    Menu.NONE,
+                    MENU_HIGHLIGHT_PINK_ID,
+                    Menu.NONE,
+                    colorSwatchTitle(HighlightColors.PINK)
+                )
+                val orange = menu.add(
+                    Menu.NONE,
+                    MENU_HIGHLIGHT_ORANGE_ID,
+                    Menu.NONE,
+                    colorSwatchTitle(HighlightColors.ORANGE)
+                )
+
+                configureSwatchMenuItem(yellow, "Yellow highlight")
+                configureSwatchMenuItem(blue, "Blue highlight")
+                configureSwatchMenuItem(pink, "Pink highlight")
+                configureSwatchMenuItem(orange, "Orange highlight")
                 return true
             }
             override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
             override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
-                if (item.itemId == MENU_HIGHLIGHT_ID) {
-                    onHighlightRequested()
-                    return true
+                when (item.itemId) {
+                    MENU_HIGHLIGHT_YELLOW_ID -> onHighlightColorRequested(HighlightColors.YELLOW)
+                    MENU_HIGHLIGHT_BLUE_ID -> onHighlightColorRequested(HighlightColors.BLUE)
+                    MENU_HIGHLIGHT_PINK_ID -> onHighlightColorRequested(HighlightColors.PINK)
+                    MENU_HIGHLIGHT_ORANGE_ID -> onHighlightColorRequested(HighlightColors.ORANGE)
+                    else -> return false
                 }
-                return false
+                mode.finish()
+                return true
             }
             override fun onDestroyActionMode(mode: ActionMode) {}
         }
@@ -122,6 +161,28 @@ fun ReaderFragmentHost(
     DisposableEffect(Unit) {
         onDispose { /* fragment cleanup is handled in ReaderScreen via DisposableEffect */ }
     }
+}
+
+private fun configureSwatchMenuItem(item: MenuItem, contentDescription: String) {
+    item.contentDescription = contentDescription
+    item.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+}
+
+private fun colorSwatchTitle(colorName: String): CharSequence {
+    val swatch = SpannableString("⬤")
+    swatch.setSpan(
+        ForegroundColorSpan(HighlightColors.toColorInt(colorName)),
+        0,
+        swatch.length,
+        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+    )
+    swatch.setSpan(
+        AbsoluteSizeSpan(24, true),
+        0,
+        swatch.length,
+        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+    )
+    return swatch
 }
 
 private fun Context.findFragmentActivity(): FragmentActivity? {

@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,11 +54,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.epubreader.data.db.BookmarkEntity
 import com.example.epubreader.data.db.HighlightEntity
 import com.example.epubreader.util.KindleCss
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import org.readium.r2.navigator.DecorableNavigator
 import org.readium.r2.navigator.Decoration
-import org.readium.r2.navigator.SelectableNavigator
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.input.InputListener
 import org.readium.r2.navigator.input.TapEvent
@@ -88,11 +89,7 @@ fun ReaderScreen(
     var hostRestartToken by remember { mutableIntStateOf(0) }
     var hostRestartAttempts by remember { mutableIntStateOf(0) }
     var hostInitFailed by remember { mutableStateOf(false) }
-
-    // Tracks the pending selection for which the user needs to pick a color.
-    var pendingSelection by remember { mutableStateOf<org.readium.r2.navigator.Selection?>(null) }
-    // Counter incremented when the user taps "Highlight" in the selection ActionMode.
-    var selectionRequestCounter by remember { mutableIntStateOf(0) }
+    val selectionScope = rememberCoroutineScope()
 
     // Cleanup fragment when leaving the screen
     val activity = LocalContext.current as? FragmentActivity
@@ -213,16 +210,6 @@ fun ReaderScreen(
             }
     }
 
-    // Fetch the current selection when the user triggers "Highlight" from the ActionMode
-    LaunchedEffect(selectionRequestCounter) {
-        if (selectionRequestCounter == 0) return@LaunchedEffect
-        val nav = navigator ?: return@LaunchedEffect
-        val sel = (nav as? SelectableNavigator)?.currentSelection()
-        if (sel != null && !sel.locator.text.highlight.isNullOrBlank()) {
-            pendingSelection = sel
-        }
-    }
-
     // Derive the active highlight entity for the action sheet
     val activeHighlight: HighlightEntity? = remember(activeHighlightId, highlights) {
         activeHighlightId?.let { id -> highlights.find { it.id == id } }
@@ -259,8 +246,18 @@ fun ReaderScreen(
                             hostInitFailed = false
                             navigator = nav
                         },
-                        onHighlightRequested = {
-                            selectionRequestCounter++
+                        onHighlightColorRequested = { color ->
+                            selectionScope.launch {
+                                val selection = navigator?.currentSelection() ?: return@launch
+                                val selectedText = selection.locator.text.highlight
+                                if (selectedText.isNullOrBlank()) return@launch
+                                viewModel.saveHighlight(
+                                    locatorJson = selection.locator.toJSON().toString(),
+                                    text = selectedText,
+                                    color = color
+                                )
+                                navigator?.clearSelection()
+                            }
                         },
                         modifier = Modifier.fillMaxSize()
                     )
@@ -435,26 +432,6 @@ fun ReaderScreen(
                 }
             }
         }
-    }
-
-    // Color picker shown after user taps "Highlight" in selection ActionMode
-    if (pendingSelection != null) {
-        HighlightColorPicker(
-            onColorSelected = { color ->
-                val sel = pendingSelection!!
-                viewModel.saveHighlight(
-                    locatorJson = sel.locator.toJSON().toString(),
-                    text = sel.locator.text.highlight ?: "",
-                    color = color
-                )
-                navigator?.clearSelection()
-                pendingSelection = null
-            },
-            onDismiss = {
-                navigator?.clearSelection()
-                pendingSelection = null
-            }
-        )
     }
 
     // Action sheet shown when the user taps an existing highlight decoration
